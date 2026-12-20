@@ -17,7 +17,7 @@ const mctx = maskCanvas.getContext('2d');
 const DEFAULTS = {
   zone: { x: 0, y: 0, w: 1, h: 1 },
   line: null,                  // ligne d'arrivée tracée {x0,y0,x1,y1} (coordonnées image 0‥1) ou null = auto
-  axis: 'auto', nCars: 2, minLap: 1.0, beep: true,
+  axis: 'auto', front: true, nCars: 2, minLap: 1.0, beep: true,
   diff: 60, minPx: 25, hue: 22, sat: 0.30, showMask: false, deviceId: null,
   cars: [1, 2, 3, 4].map((n) => ({ name: `Voiture ${n}`, ref: null })),
 };
@@ -42,7 +42,8 @@ let lineDraft = null;
 let race = [];
 let fpsCount = 0, fpsT = performance.now(), fps = 0;
 let timeField = null;
-let lastStats = new Float32Array(12);
+let lastStats = new Float32Array(28);
+const ST = 7; // valeurs par voiture dans stats()
 let lastMask = null, lastPW = 0, lastPH = 0;
 let wakeLock = null, audio = null, camLocked = false;
 
@@ -231,6 +232,7 @@ function isVertical() {
 
 function applyParams() {
   det.set_params(S.diff, S.minPx, S.hue, S.sat, 0.15, S.minLap * 1000, { auto: 0, h: 1, v: 2 }[S.axis] ?? 0);
+  det.set_front(S.front !== false);
   applyLine();
 }
 
@@ -531,14 +533,22 @@ function drawOverlay() {
     octx.setLineDash([]);
     octx.lineWidth = 2;
 
-    // centre des voitures détectées
+    // voitures détectées : cadre + point (avant ou centre)
     for (let i = 0; i < S.nCars; i++) {
-      const n = lastStats[i * 3];
+      const o = i * ST, n = lastStats[o];
       if (n < S.minPx || !S.cars[i].ref) continue;
-      const x = zx + lastStats[i * 3 + 1] * zw, y = zy + lastStats[i * 3 + 2] * zh;
-      octx.fillStyle = hsvCss(S.cars[i].ref);
-      octx.strokeStyle = '#fff';
-      octx.beginPath(); octx.arc(x, y, 8, 0, Math.PI * 2); octx.fill(); octx.stroke();
+      const col = hsvCss(S.cars[i].ref);
+      const bx0 = zx + lastStats[o + 3] * zw, by0 = zy + lastStats[o + 4] * zh;
+      const bx1 = zx + lastStats[o + 5] * zw, by1 = zy + lastStats[o + 6] * zh;
+      octx.strokeStyle = col;
+      octx.lineWidth = 2;
+      octx.strokeRect(bx0 - 2, by0 - 2, bx1 - bx0 + 4, by1 - by0 + 4);
+      if (S.front === false) {
+        const x = zx + lastStats[o + 1] * zw, y = zy + lastStats[o + 2] * zh;
+        octx.fillStyle = col;
+        octx.strokeStyle = '#fff';
+        octx.beginPath(); octx.arc(x, y, 7, 0, Math.PI * 2); octx.fill(); octx.stroke();
+      }
     }
   }
 }
@@ -567,6 +577,8 @@ $('selCars').value = String(S.nCars);
 $('selCars').onchange = (e) => { S.nCars = Number(e.target.value); save(); buildBoard(); };
 $('chkBeep').checked = S.beep;
 $('chkBeep').onchange = (e) => { S.beep = e.target.checked; save(); };
+$('chkFront').checked = S.front !== false;
+$('chkFront').onchange = (e) => { S.front = e.target.checked; save(); applyParams(); };
 $('chkMask').checked = S.showMask;
 $('chkMask').onchange = (e) => { S.showMask = e.target.checked; save(); };
 $('btnSettings').onclick = () => { setupCameraControls(); updateLiveStats(); $('dlgSettings').showModal(); };
@@ -574,7 +586,7 @@ $('btnFull').onclick = () => document.documentElement.requestFullscreen?.().catc
 
 function updateLiveStats() {
   const lines = [];
-  for (let i = 0; i < S.nCars; i++) lines.push(`${S.cars[i].name} : ${lastStats[i * 3] | 0} px (seuil ${S.minPx})`);
+  for (let i = 0; i < S.nCars; i++) lines.push(`${S.cars[i].name} : ${lastStats[i * ST] | 0} px (seuil ${S.minPx})`);
   lines.push(`Images analysées : ${fps.toFixed(0)} par seconde`);
   $('liveStats').textContent = lines.join('\n');
 }

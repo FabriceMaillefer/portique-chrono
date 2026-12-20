@@ -42,6 +42,12 @@ struct Track {
     count: u32,
     cx: f32,
     cy: f32,
+    /// Boîte englobante (0‥1) : x0, y0, x1, y1
+    bbox: [f32; 4],
+    /// Pour chaque ligne candidate : côté de départ (-1 / +1, 0 = à cheval)
+    start_side: [i8; 2],
+    prev_lo: [f32; 2],
+    prev_hi: [f32; 2],
 }
 
 impl Default for Track {
@@ -61,6 +67,10 @@ impl Default for Track {
             count: 0,
             cx: 0.0,
             cy: 0.0,
+            bbox: [0.0; 4],
+            start_side: [0; 2],
+            prev_lo: [0.0; 2],
+            prev_hi: [0.0; 2],
         }
     }
 }
@@ -86,6 +96,11 @@ pub struct Detector {
     last_axis: u8,
     /// Ligne d'arrivée tracée (ax, ay, bx, by) en coordonnées de zone 0‥1.
     line: Option<[f32; 4]>,
+    /// Vrai : le passage est compté quand l'avant de la voiture touche la ligne ;
+    /// faux : quand son centre la franchit.
+    front: bool,
+    col_hist: Vec<u32>,
+    row_hist: Vec<u32>,
 }
 
 impl Default for Detector {
@@ -115,6 +130,9 @@ impl Detector {
             axis: 0,
             last_axis: 0,
             line: None,
+            front: true,
+            col_hist: Vec::new(),
+            row_hist: Vec::new(),
         }
     }
 
@@ -193,6 +211,14 @@ impl Detector {
         }
     }
 
+    /// Vrai = détection par l'avant de la voiture, faux = par son centre.
+    pub fn set_front(&mut self, front: bool) {
+        if front != self.front {
+            self.front = front;
+            self.restart_passes();
+        }
+    }
+
     /// Revient à la ligne médiane automatique.
     pub fn clear_line(&mut self) {
         if self.line.is_some() {
@@ -222,6 +248,8 @@ impl Detector {
             self.h = h;
             self.bg = vec![0.0; n * 3];
             self.mask = vec![0; n];
+            self.col_hist = vec![0; MAX_CARS * w];
+            self.row_hist = vec![0; MAX_CARS * h];
             self.learned = 0;
             self.reset_tracks();
         }
@@ -244,6 +272,8 @@ impl Detector {
         let mut count = [0u32; MAX_CARS];
         let mut sx = [0f32; MAX_CARS];
         let mut sy = [0f32; MAX_CARS];
+        self.col_hist.iter_mut().for_each(|v| *v = 0);
+        self.row_hist.iter_mut().for_each(|v| *v = 0);
         for y in 0..h {
             for x in 0..w {
                 let p = y * w + x;
@@ -281,6 +311,8 @@ impl Detector {
                         count[i] += 1;
                         sx[i] += x as f32;
                         sy[i] += y as f32;
+                        self.col_hist[i * w + x] += 1;
+                        self.row_hist[i * h + y] += 1;
                         self.mask[p] = i as u8 + 1;
                     }
                     None => self.mask[p] = 255,
@@ -288,14 +320,23 @@ impl Detector {
             }
         }
 
-        // 3. Suivi et franchissement de la ligne médiane
+        // 3. Suivi et franchissement de la ligne
+        // Lignes candidates : la ligne tracée, ou les deux médianes (pour un passage
+        // gauche↔droite puis haut↔bas). side() > 0 d'un côté, < 0 de l'autre.
+        let lines: [[f32; 4]; 2] = match self.line {
+            Some(l) => [l, l],
+            None => [[0.5, 0.0, 0.5, 1.0], [0.0, 0.5, 1.0, 0.5]],
+        };
+        let side = |l: &[f32; 4], x: f32, y: f32| (l[2] - l[0]) * (y - l[1]) - (l[3] - l[1]) * (x - l[0]);
         let mut events = Vec::new();
         for i in 0..MAX_CARS {
+            let bbox = trimmed_bbox(&self.col_hist[i * w..(i + 1) * w], &self.row_hist[i * h..(i + 1) * h], count[i]);
             let tr = &mut self.tracks[i];
             tr.count = count[i];
             if count[i] > 0 {
                 tr.cx = sx[i] / count[i] as f32 / w as f32;
                 tr.cy = sy[i] / count[i] as f32 / h as f32;
+                tr.bbox = bbox;
             }
             if !self.cars[i].active {
                 continue;
@@ -318,27 +359,49 @@ impl Detector {
                     2 => false,
                     _ => (tr.cx - tr.first_cx).abs() >= (tr.cy - tr.first_cy).abs(),
                 };
-                let side = |l: &[f32; 4], x: f32, y: f32| (l[2] - l[0]) * (y - l[1]) - (l[3] - l[1]) * (x - l[0]);
-                let (pc, c) = if let Some(l) = &self.line {
-                    (side(l, tr.prev_cx, tr.prev_cy), side(l, tr.cx, tr.cy))
-                } else if horizontal {
-                    (tr.prev_cx - 0.5, tr.cx - 0.5)
-                } else {
-                    (tr.prev_cy - 0.5, tr.cy - 0.5)
-                };
-                if !tr.fired && tr.prev_valid && ((pc < 0.0) != (c < 0.0)) {
-                    let a = pc.abs() as f64;
-                    let b = c.abs() as f64;
-                    let te = if a + b > 0.0 {
-                        tr.prev_t + (t_ms - tr.prev_t) * a / (a + b)
+                // Étendue de la voiture de part et d'autre de chaque ligne (lo ≤ hi).
+                let mut lo = [0f32; 2];
+                let mut hi = [0f32; 2];
+                for k in 0..2 {
+                    if self.front {
+                        let [x0, y0, x1, y1] = tr.bbox;
+                        let c = [side(&lines[k], x0, y0), side(&lines[k], x1, y0), side(&lines[k], x0, y1), side(&lines[k], x1, y1)];
+                        lo[k] = c.iter().copied().fold(f32::INFINITY, f32::min);
+                        hi[k] = c.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                     } else {
-                        t_ms
+                        let c = side(&lines[k], tr.cx, tr.cy);
+                        lo[k] = c;
+                        hi[k] = c;
+                    }
+                    if !tr.prev_valid {
+                        tr.start_side[k] = if hi[k] < 0.0 { -1 } else if lo[k] > 0.0 { 1 } else { 0 };
+                    }
+                }
+                let k = if self.line.is_some() || horizontal { 0 } else { 1 };
+                let axis_known = tr.prev_valid || self.line.is_some() || self.axis != 0;
+                if !tr.fired {
+                    let interp = |a: f32, b: f32| {
+                        let (a, b) = (a.abs() as f64, b.abs() as f64);
+                        if a + b > 0.0 {
+                            tr.prev_t + (t_ms - tr.prev_t) * a / (a + b)
+                        } else {
+                            t_ms
+                        }
                     };
-                    fire_at = Some(te);
-                    if self.line.is_none() {
+                    fire_at = match tr.start_side[k] {
+                        // Arrive du côté négatif : passage quand la partie la plus avancée atteint 0.
+                        -1 if tr.prev_valid && hi[k] >= 0.0 => Some(interp(tr.prev_hi[k], hi[k])),
+                        1 if tr.prev_valid && lo[k] <= 0.0 => Some(interp(tr.prev_lo[k], lo[k])),
+                        // Déjà à cheval sur la ligne en entrant dans la zone.
+                        0 if axis_known => Some(tr.first_seen_t),
+                        _ => None,
+                    };
+                    if fire_at.is_some() && self.line.is_none() {
                         self.last_axis = if horizontal { 1 } else { 2 };
                     }
                 }
+                tr.prev_lo = lo;
+                tr.prev_hi = hi;
                 tr.prev_cx = tr.cx;
                 tr.prev_cy = tr.cy;
                 tr.prev_t = t_ms;
@@ -371,13 +434,14 @@ impl Detector {
         self.mask.clone()
     }
 
-    /// Pour chaque voiture : [pixels, centre_x (0‥1), centre_y (0‥1)].
+    /// Pour chaque voiture (7 valeurs) : [pixels, centre_x, centre_y, x0, y0, x1, y1], en 0‥1.
     pub fn stats(&self) -> Vec<f32> {
-        let mut v = Vec::with_capacity(MAX_CARS * 3);
+        let mut v = Vec::with_capacity(MAX_CARS * 7);
         for t in &self.tracks {
             v.push(t.count as f32);
             v.push(t.cx);
             v.push(t.cy);
+            v.extend_from_slice(&t.bbox);
         }
         v
     }
@@ -405,6 +469,34 @@ impl Detector {
             }
         }
     }
+}
+
+/// Boîte englobante (0‥1) qui ignore les 2 % de pixels les plus excentrés
+/// de chaque côté, pour ne pas être étirée par quelques pixels parasites.
+fn trimmed_bbox(cols: &[u32], rows: &[u32], n: u32) -> [f32; 4] {
+    if n == 0 {
+        return [0.0; 4];
+    }
+    let thr = (n / 50).max(1);
+    let edge = |h: &[u32], rev: bool| -> usize {
+        let mut acc = 0;
+        let len = h.len();
+        for j in 0..len {
+            let idx = if rev { len - 1 - j } else { j };
+            acc += h[idx];
+            if acc >= thr {
+                return idx;
+            }
+        }
+        0
+    };
+    let (w, h) = (cols.len() as f32, rows.len() as f32);
+    [
+        edge(cols, false) as f32 / w,
+        edge(rows, false) as f32 / h,
+        (edge(cols, true) + 1) as f32 / w,
+        (edge(rows, true) + 1) as f32 / h,
+    ]
 }
 
 /// Moyenne HSV d'un carré de (2r+1)² pixels centré sur (x, y).
@@ -548,11 +640,35 @@ mod tests {
     fn one_pass_one_event_with_interpolated_time() {
         let mut d = setup();
         // 10 px/image à 33 ms : le centre (x=80) est atteint quand x part de -20 → 10 images = 330 ms
+        d.set_front(false);
         let ev = drive(&mut d, 10_000.0, 33.0, 10.0, RED);
         assert_eq!(ev.len(), 2, "{ev:?}");
         assert_eq!(ev[0], 0.0);
         // centroïde ≈ centre du rectangle (rogné au bord) ; on tolère ±1 image
         assert!((ev[1] - 10_330.0).abs() < 40.0, "t = {}", ev[1]);
+    }
+
+    #[test]
+    fn front_of_car_triggers_earlier() {
+        // Voiture de 24 px : l'avant (x + 12) atteint 80 quand x = 68,
+        // soit 8,8 images après le départ (x = -20) → ≈ 290 ms.
+        let mut d = setup();
+        let ev = drive(&mut d, 0.0, 33.0, 10.0, RED);
+        assert_eq!(ev.len(), 2, "{ev:?}");
+        assert!((ev[1] - 290.0).abs() < 20.0, "t = {}", ev[1]);
+        // Dans l'autre sens : l'avant est à gauche (x - 12) → atteint 80 quand x = 92.
+        let mut d = setup();
+        let mut ev = Vec::new();
+        let (mut x, mut t, mut k) = (180.0f32, 0.0f64, 900u32);
+        while x > -40.0 {
+            ev.extend(d.process(&frame(&[(x, 45.0, RED)], k), W, H, t));
+            x -= 10.0;
+            t += 33.0;
+            k += 1;
+        }
+        assert_eq!(ev.len(), 2, "{ev:?}");
+        // de 180 à 92 = 8,8 images
+        assert!((ev[1] - 290.0).abs() < 20.0, "t = {}", ev[1]);
     }
 
     #[test]
@@ -596,14 +712,15 @@ mod tests {
         }
         assert_eq!(ev.len(), 2, "{ev:?}");
         assert_eq!(d.last_axis(), 2);
-        // centre (y = 45) atteint après 11 images = 220 ms
-        assert!((ev[1] - 220.0).abs() < 25.0, "t = {}", ev[1]);
+        // avant (y + 6) atteint 45 quand y = 39 : 9,8 images = 196 ms
+        assert!((ev[1] - 196.0).abs() < 25.0, "t = {}", ev[1]);
     }
 
     #[test]
     fn diagonal_line() {
         let mut d = setup();
         // ligne diagonale de (0,1) à (1,0) : x + y = 1 en coordonnées de zone
+        d.set_front(false);
         d.set_line(0.0, 1.0, 1.0, 0.0);
         let mut ev = Vec::new();
         let (mut x, mut t, mut k) = (-20.0f32, 0.0f64, 700u32);
