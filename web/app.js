@@ -749,6 +749,18 @@ async function openHistory(id) {
       b.onclick = () => openHistory(r.id);
       body.append(b);
     }
+    if (races.length) {
+      const clr = document.createElement('button');
+      clr.className = 'btn danger';
+      clr.textContent = '🗑 Vider l\'historique';
+      clr.onclick = async () => {
+        if (!confirm(`Supprimer les ${races.length} course(s) et toutes leurs images ? C'est définitif.`)) return;
+        await db.clearAll();
+        toast('Historique vidé');
+        openHistory(null);
+      };
+      body.append(clr);
+    }
     if (est?.usage) {
       const p = document.createElement('p');
       p.className = 'note';
@@ -1094,19 +1106,22 @@ function bindCheck(id, key, after) {
   el.checked = !!S[key];
   el.onchange = () => { S[key] = el.checked; save(); after?.(); };
 }
-bindRange('rngDiff', 'outDiff', 'diff');
-bindRange('rngMinPx', 'outMinPx', 'minPx');
-bindRange('rngHue', 'outHue', 'hue');
-bindRange('rngSat', 'outSat', 'sat', (v) => v.toFixed(2));
-bindRange('rngMinLap', 'outMinLap', 'minLap', (v) => v.toFixed(1));
-bindRange('rngFs', 'outFs', 'fsSens', (v) => (v <= 0.025 ? 'très forte' : v <= 0.05 ? 'normale' : v <= 0.09 ? 'faible' : 'très faible'));
-bindCheck('chkFront', 'front', () => det && applyParams());
-bindCheck('chkBeep', 'beep');
-bindCheck('chkFirstLap', 'firstLap');
-bindCheck('chkFalseStart', 'falseStart');
-bindCheck('chkRandom', 'randomHold');
-bindCheck('chkShots', 'saveShots');
-$('selAxis').value = S.axis;
+function syncSettingsUI() {
+  bindRange('rngDiff', 'outDiff', 'diff');
+  bindRange('rngMinPx', 'outMinPx', 'minPx');
+  bindRange('rngHue', 'outHue', 'hue');
+  bindRange('rngSat', 'outSat', 'sat', (v) => v.toFixed(2));
+  bindRange('rngMinLap', 'outMinLap', 'minLap', (v) => v.toFixed(1));
+  bindRange('rngFs', 'outFs', 'fsSens', (v) => (v <= 0.025 ? 'très forte' : v <= 0.05 ? 'normale' : v <= 0.09 ? 'faible' : 'très faible'));
+  bindCheck('chkFront', 'front', () => det && applyParams());
+  bindCheck('chkBeep', 'beep');
+  bindCheck('chkFirstLap', 'firstLap');
+  bindCheck('chkFalseStart', 'falseStart');
+  bindCheck('chkRandom', 'randomHold');
+  bindCheck('chkShots', 'saveShots');
+  $('selAxis').value = S.axis;
+}
+syncSettingsUI();
 $('selAxis').onchange = (e) => { S.axis = e.target.value; save(); applyParams(); };
 async function openSettings() {
   setupCameraControls(); updateLiveStats();
@@ -1114,6 +1129,22 @@ async function openSettings() {
   $('storageInfo').textContent = est?.usage != null
     ? `Utilisé : ${(est.usage / 1e6).toFixed(1)} Mo sur ${(est.quota / 1e9).toFixed(1)} Go disponibles` : '';
 };
+$('btnResetSettings').onclick = async () => {
+  if (raceBusy()) { toast('Impossible pendant une course'); return; }
+  if (!confirm('Remettre tous les réglages par défaut ? (les voitures sont conservées)')) return;
+  const keep = { cars: S.cars, nCars: S.nCars, mode: S.mode };
+  S = { ...structuredClone(DEFAULTS), ...keep };
+  save();
+  syncSettingsUI();
+  frozen = false; snap.hidden = true; $('btnFreeze').classList.remove('on');
+  $('btnMask').classList.toggle('on', S.showMask);
+  applyParams();
+  await openCamera(null);
+  openSettings();
+  renderBoard(); renderBar();
+  toast('Réglages réinitialisés');
+};
+
 // Plein écran (accueil et barre du haut)
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});

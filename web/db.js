@@ -48,6 +48,13 @@ export async function deleteRace(id) {
   keys.forEach((k) => tx.objectStore('shots').delete(k));
   return new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
 }
+export async function clearAll() {
+  const db = await open();
+  const tx = db.transaction(['races', 'shots'], 'readwrite');
+  tx.objectStore('races').clear();
+  tx.objectStore('shots').clear();
+  return new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+}
 export async function usage() {
   try { return await navigator.storage.estimate(); } catch { return null; }
 }
