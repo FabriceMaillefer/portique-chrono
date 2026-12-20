@@ -39,7 +39,7 @@ header { display: flex; justify-content: space-between; padding: .35rem .7rem; f
   padding: .3em .8em; border-radius: 999px; font-size: .85rem; pointer-events: none; white-space: nowrap; }
 
 #tools { display: flex; gap: .4rem; padding: .45rem; overflow-x: auto; }
-#tools button { flex: 1 0 auto; font-size: .9rem; padding: .5em .6em; }
+#tools button { flex: 1 1 auto; min-width: 0; white-space: nowrap; font-size: .85rem; padding: .5em .35em; }
 
 #board { flex: 1; display: grid; gap: .5rem; padding: 0 .5rem .5rem;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); overflow: auto; }
