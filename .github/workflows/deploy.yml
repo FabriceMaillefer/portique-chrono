@@ -1,0 +1,37 @@
+name: Build & publication
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Tests du détecteur
+        run: cargo test --release
+
+      - name: Installer wasm-pack
+        run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+
+      - name: Compiler en WebAssembly
+        run: |
+          wasm-pack build --release --target web --out-dir web/pkg --no-typescript
+          rm -f web/pkg/.gitignore web/pkg/package.json web/pkg/README.md
+
+      - name: Publier sur la branche gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./web
+          force_orphan: true

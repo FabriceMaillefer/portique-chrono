@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <title>Portique Chrono</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Écran d'accueil -->
+  <section id="start">
+    <h1>Portique Chrono</h1>
+    <p>Pose le téléphone sur le portique, caméra arrière vers la piste.</p>
+    <button id="btnStart" class="big">▶ Démarrer la caméra</button>
+    <p id="startErr" class="err"></p>
+  </section>
+
+  <main id="app" hidden>
+    <header>
+      <span id="status">Apprentissage du fond…</span>
+      <span id="fps">– i/s</span>
+    </header>
+
+    <div id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="snap" hidden></canvas>
+      <canvas id="overlay"></canvas>
+      <div id="hint" hidden></div>
+    </div>
+
+    <nav id="tools">
+      <button id="btnZone">▭ Zone</button>
+      <button id="btnFreeze">❄ Figer</button>
+      <button id="btnBg">⟳ Fond</button>
+      <button id="btnReset">⏹ Remise à 0</button>
+      <button id="btnSettings">⚙</button>
+    </nav>
+
+    <section id="board"></section>
+  </main>
+
+  <template id="tplCar">
+    <article class="car">
+      <div class="head">
+        <span class="swatch"></span>
+        <input class="name" maxlength="16">
+        <button class="pick">🎯 Couleur</button>
+      </div>
+      <div class="laps"><span class="n">0</span><small>tours</small></div>
+      <div class="times">
+        <div><small>Dernier</small><b class="last">–</b></div>
+        <div><small>Meilleur</small><b class="best">–</b></div>
+      </div>
+      <ol class="history"></ol>
+    </article>
+  </template>
+
+  <dialog id="dlgSettings">
+    <form method="dialog">
+      <h2>Réglages</h2>
+
+      <fieldset>
+        <legend>Caméra</legend>
+        <label>Objectif <select id="selCamera"></select></label>
+        <label class="row"><input type="checkbox" id="chkTorch"> Lampe (flash)</label>
+        <button type="button" id="btnLock">🔒 Bloquer exposition / couleurs / mise au point</button>
+        <label>Temps d'exposition <output id="outExpo">auto</output>
+          <input type="range" id="rngExpo" disabled></label>
+        <p class="note" id="camInfo"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Course</legend>
+        <label>Nombre de voitures
+          <select id="selCars"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+        <label>Tour minimum <output id="outMinLap"></output> s
+          <input type="range" id="rngMinLap" min="0.3" max="10" step="0.1"></label>
+        <label>Sens de passage
+          <select id="selAxis">
+            <option value="auto">Automatique (travers la zone)</option>
+            <option value="h">Gauche ↔ droite</option>
+            <option value="v">Haut ↔ bas</option>
+          </select></label>
+        <label class="row"><input type="checkbox" id="chkBeep"> Bip à chaque tour</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Détection</legend>
+        <label>Sensibilité au mouvement <output id="outDiff"></output>
+          <input type="range" id="rngDiff" min="15" max="200" step="1"></label>
+        <label>Taille minimale (pixels) <output id="outMinPx"></output>
+          <input type="range" id="rngMinPx" min="3" max="400" step="1"></label>
+        <label>Tolérance de teinte <output id="outHue"></output>°
+          <input type="range" id="rngHue" min="5" max="60" step="1"></label>
+        <label>Saturation minimale <output id="outSat"></output>
+          <input type="range" id="rngSat" min="0.05" max="0.9" step="0.01"></label>
+        <label class="row"><input type="checkbox" id="chkMask"> Afficher la détection</label>
+        <p class="note" id="liveStats"></p>
+      </fieldset>
+
+      <menu>
+        <button type="button" id="btnFull">⛶ Plein écran</button>
+        <button value="close" class="primary">Fermer</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
