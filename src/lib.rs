@@ -143,7 +143,7 @@ impl Detector {
         self.min_lap_ms = min_lap_ms;
         if axis != self.axis {
             self.axis = axis.min(2);
-            self.reset_tracks();
+            self.restart_passes();
         }
     }
 
@@ -173,19 +173,32 @@ impl Detector {
         self.tracks = [Track::default(); MAX_CARS];
     }
 
+    /// Recommence le suivi en cours sans oublier l'heure du dernier passage
+    /// (changer la ligne pendant un passage ne doit pas compter un tour de plus).
+    fn restart_passes(&mut self) {
+        for t in self.tracks.iter_mut() {
+            *t = Track { last_event: t.last_event, ..Track::default() };
+        }
+    }
+
     /// Ligne d'arrivée quelconque, de (ax, ay) à (bx, by), en coordonnées de zone (0‥1).
     /// Remplace l'axe : un passage = le centre de la voiture change de côté de la ligne.
     pub fn set_line(&mut self, ax: f32, ay: f32, bx: f32, by: f32) {
         if (bx - ax).abs() + (by - ay).abs() > 1e-4 {
-            self.line = Some([ax, ay, bx, by]);
-            self.reset_tracks();
+            let l = Some([ax, ay, bx, by]);
+            if l != self.line {
+                self.line = l;
+                self.restart_passes();
+            }
         }
     }
 
     /// Revient à la ligne médiane automatique.
     pub fn clear_line(&mut self) {
-        self.line = None;
-        self.reset_tracks();
+        if self.line.is_some() {
+            self.line = None;
+            self.restart_passes();
+        }
     }
 
     /// Sens de passage utilisé lors du dernier passage : 0 = aucun, 1 = gauche↔droite, 2 = haut↔bas.
