@@ -135,6 +135,7 @@
           <legend>Caméra</legend>
           <label><span>Objectif</span><select id="selCamera"></select></label>
           <label class="sw"><span>Lampe (flash)</span><input type="checkbox" id="chkTorch"></label>
+          <button type="button" class="btn" id="btnCamRestart">🔄 Relancer la caméra</button>
           <button type="button" class="btn" id="btnLock">🔒 Bloquer exposition / couleurs / mise au point</button>
           <label><span>Temps d'exposition <output id="outExpo">auto</output></span>
             <input type="range" id="rngExpo" disabled></label>
@@ -160,6 +161,7 @@
   </div>
 
   <div id="toast" hidden></div>
+  <div id="camAlert" hidden><span id="camAlertText"></span><button id="btnCamRetry" class="btn primary" hidden>🔄 Relancer</button></div>
 
   <!-- ============ Feux de départ ============ -->
   <section id="countdown" hidden>

@@ -161,6 +161,11 @@ body.mode-course .car .times { grid-template-columns: repeat(3, 1fr); }
   background: #000d; border: 1px solid var(--line); padding: .6em 1.1em; border-radius: 14px; z-index: 50;
   font-weight: 600; max-width: 92vw; text-align: center; }
 
+#camAlert { position: fixed; left: .6rem; right: .6rem; top: calc(env(safe-area-inset-top) + 58px); z-index: 45;
+  background: #3a2a08; border: 1px solid #8a6a10; color: #ffe08a; border-radius: 14px; padding: .6rem .8rem;
+  display: flex; align-items: center; gap: .7rem; font-weight: 600; box-shadow: 0 6px 24px #0009; }
+#camAlert span { flex: 1; }
+
 /* ---------- Feux de départ ---------- */
 #countdown, #falseStart { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 1.2rem; padding: 2rem 1rem; text-align: center; background: rgba(5,7,10,.92);

@@ -74,7 +74,8 @@ $('btnStart').onclick = async () => {
     buildSetup();
     requestWakeLock();
     db.persist();
-    video.requestVideoFrameCallback(onFrame);
+    startFrameLoop();
+    setInterval(cameraWatchdog, 1000);
     requestAnimationFrame(tickClock);
   } catch (e) {
     console.error(e);
@@ -95,8 +96,11 @@ async function openCamera(deviceId) {
     return openCamera(null);
   }
   track = stream.getVideoTracks()[0];
+  track.addEventListener('ended', () => cameraProblem('La caméra s\'est arrêtée'));
   video.srcObject = stream;
   await video.play();
+  lastFrameAt = performance.now();
+  if (det) startFrameLoop();
   camLocked = false;
   $('btnLock').textContent = '🔒 Bloquer exposition / couleurs / mise au point';
   det?.reset_background();
@@ -176,8 +180,78 @@ const ring = [document.createElement('canvas'), document.createElement('canvas')
 let ringI = 0, ringN = 0;
 let pendingShots = [];
 
+// Une seule boucle active : chaque (re)démarrage invalide la précédente.
+let loopGen = 0, rvfcHandle = null, lastFrameAt = 0;
+function startFrameLoop() {
+  if (rvfcHandle !== null) video.cancelVideoFrameCallback?.(rvfcHandle);
+  const gen = ++loopGen;
+  const cb = (now, meta) => {
+    if (gen !== loopGen) return;
+    rvfcHandle = video.requestVideoFrameCallback(cb);
+    lastFrameAt = performance.now();
+    onFrame(now, meta);
+  };
+  rvfcHandle = video.requestVideoFrameCallback(cb);
+}
+
+// ---------- Surveillance de la caméra ----------
+// Plus d'image depuis 2 s : relance la lecture, puis rouvre la caméra (3 essais).
+let recovering = false, recoverTries = 0;
+function cameraWatchdog() {
+  if ($('app').hidden || document.visibilityState !== 'visible' || recovering) return;
+  const stalled = performance.now() - lastFrameAt > 2000;
+  const ended = !track || track.readyState === 'ended';
+  if (stalled || ended) cameraProblem(ended ? 'La caméra s\'est arrêtée' : 'La caméra ne donne plus d\'image');
+  else if (!$('camAlert').hidden && recoverTries === 0) $('camAlert').hidden = true;
+}
+
+async function cameraProblem(why) {
+  if (recovering || $('app').hidden) return;
+  recovering = true;
+  showCamAlert(`⚠ ${why} · reconnexion…`, false);
+  try {
+    // 1) simple reprise de la lecture (vidéo mise en pause par le système)
+    if (track && track.readyState === 'live') {
+      await video.play().catch(() => {});
+      startFrameLoop();
+      await sleep(1500);
+      if (performance.now() - lastFrameAt < 1000) return recovered();
+    }
+    // 2) on rouvre la caméra
+    recoverTries++;
+    await openCamera(S.deviceId);
+    await sleep(1500);
+    if (performance.now() - lastFrameAt < 1000) return recovered();
+    throw new Error('toujours pas d\'image');
+  } catch (e) {
+    console.warn('caméra', e);
+    if (recoverTries >= 3) {
+      showCamAlert('⚠ Caméra indisponible. Ferme les autres applis qui l\'utilisent puis relance.', true);
+    } else {
+      recovering = false;
+      setTimeout(() => cameraProblem(why), 1000);
+      return;
+    }
+  }
+  recovering = false;
+}
+function recovered() {
+  recovering = false;
+  recoverTries = 0;
+  showCamAlert('✓ Caméra reconnectée', false);
+  if (raceBusy()) toast('Des passages ont pu être manqués pendant la coupure', 4000);
+  setTimeout(() => { if (!recovering) $('camAlert').hidden = true; }, 2000);
+}
+function showCamAlert(text, withButton) {
+  $('camAlertText').textContent = text;
+  $('btnCamRetry').hidden = !withButton;
+  $('camAlert').hidden = false;
+}
+$('btnCamRetry').onclick = () => { recoverTries = 0; recovering = false; cameraProblem('Relance demandée'); };
+$('btnCamRestart').onclick = () => { recoverTries = 0; recovering = false; cameraProblem('Relance demandée'); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 function onFrame(now, meta) {
-  video.requestVideoFrameCallback(onFrame);
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return;
   if (timeField === null) timeField = meta.captureTime ? 'captureTime' : (meta.expectedDisplayTime ? 'expectedDisplayTime' : 'now');
@@ -1171,7 +1245,12 @@ async function requestWakeLock() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !$('app').hidden) requestWakeLock();
+  if (document.visibilityState === 'visible' && !$('app').hidden) {
+    requestWakeLock();
+    // au retour sur la page, la vidéo est souvent en pause : on la relance tout de suite
+    video.play().catch(() => {});
+    lastFrameAt = performance.now();
+  }
 });
 window.addEventListener('beforeunload', (e) => {
   const busy = raceBusy() || (S.mode === 'libre' && race.some((r) => r.laps > 0));
