@@ -66,7 +66,7 @@
         <label>Objectif <select id="selCamera"></select></label>
         <label class="row"><input type="checkbox" id="chkTorch"> Lampe (flash)</label>
         <button type="button" id="btnLock">🔒 Bloquer exposition / couleurs / mise au point</button>
-        <label>Temps d'exposition <output id="outExpo">auto</output>
+        <label><span>Temps d'exposition <output id="outExpo">auto</output></span>
           <input type="range" id="rngExpo" disabled></label>
         <p class="note" id="camInfo"></p>
       </fieldset>
@@ -75,7 +75,7 @@
         <legend>Course</legend>
         <label>Nombre de voitures
           <select id="selCars"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
-        <label>Tour minimum <output id="outMinLap"></output> s
+        <label><span>Tour minimum <output id="outMinLap"></output> s</span>
           <input type="range" id="rngMinLap" min="0.3" max="10" step="0.1"></label>
         <label>Sens de passage
           <select id="selAxis">
@@ -88,13 +88,13 @@
 
       <fieldset>
         <legend>Détection</legend>
-        <label>Sensibilité au mouvement <output id="outDiff"></output>
+        <label><span>Sensibilité au mouvement <output id="outDiff"></output></span>
           <input type="range" id="rngDiff" min="15" max="200" step="1"></label>
-        <label>Taille minimale (pixels) <output id="outMinPx"></output>
+        <label><span>Taille minimale (pixels) <output id="outMinPx"></output></span>
           <input type="range" id="rngMinPx" min="3" max="400" step="1"></label>
-        <label>Tolérance de teinte <output id="outHue"></output>°
+        <label><span>Tolérance de teinte <output id="outHue"></output>°</span>
           <input type="range" id="rngHue" min="5" max="60" step="1"></label>
-        <label>Saturation minimale <output id="outSat"></output>
+        <label><span>Saturation minimale <output id="outSat"></output></span>
           <input type="range" id="rngSat" min="0.05" max="0.9" step="0.01"></label>
         <label class="row"><input type="checkbox" id="chkMask"> Afficher la détection</label>
         <p class="note" id="liveStats"></p>
