@@ -283,14 +283,11 @@ impl Detector {
                 let bg = &mut self.bg[p * 3..p * 3 + 3];
                 let diff = (r - bg[0]).abs() + (g - bg[1]).abs() + (b - bg[2]).abs();
                 let fg = diff > self.diff_thr;
-                // Le fond suit lentement les changements de lumière ;
-                // très lentement sous une voiture arrêtée.
-                let rate = if fg { 0.002 } else { 0.05 };
-                bg[0] += (r - bg[0]) * rate;
-                bg[1] += (g - bg[1]) * rate;
-                bg[2] += (b - bg[2]) * rate;
-
                 if !fg {
+                    // Le fond suit lentement les changements de lumière.
+                    for c in 0..3 {
+                        bg[c] += ([r, g, b][c] - bg[c]) * 0.05;
+                    }
                     self.mask[p] = 0;
                     continue;
                 }
@@ -315,7 +312,16 @@ impl Detector {
                         self.row_hist[i * h + y] += 1;
                         self.mask[p] = i as u8 + 1;
                     }
-                    None => self.mask[p] = 255,
+                    None => {
+                        // Objet inconnu immobile : absorbé dans le fond en ~15 s.
+                        // Sous une voiture reconnue, le fond n'est pas modifié (voiture
+                        // arrêtée sur la grille de départ).
+                        let bg = &mut self.bg[p * 3..p * 3 + 3];
+                        for c in 0..3 {
+                            bg[c] += ([r, g, b][c] - bg[c]) * 0.002;
+                        }
+                        self.mask[p] = 255;
+                    }
                 }
             }
         }
@@ -740,6 +746,16 @@ mod tests {
         d.set_line(0.0, 0.3, 1.0, 0.3);
         let ev = drive(&mut d, 0.0, 16.7, 8.0, RED);
         assert!(ev.len() <= 2);
+    }
+
+    #[test]
+    fn parked_car_stays_detected() {
+        let mut d = setup();
+        // voiture arrêtée 3 minutes à 30 i/s
+        for k in 0..5400u32 {
+            d.process(&frame(&[(40.0, 45.0, RED)], k), W, H, k as f64 * 33.0);
+        }
+        assert!(d.stats()[0] > 200.0, "voiture perdue : {}", d.stats()[0]);
     }
 
     #[test]

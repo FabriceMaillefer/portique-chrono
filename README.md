@@ -8,14 +8,16 @@ La webapp filme la piste, reconnaît chaque voiture à sa couleur et compte les 
 ## Utilisation
 
 1. Pose le téléphone sur le portique, caméra arrière vers la piste, branché sur secteur.
-2. Ouvre la page dans Chrome et appuie sur **Démarrer la caméra**.
-3. Laisse la piste vide 1 s : le fond est appris (bouton **⟳ Fond** pour recommencer).
-4. **▭ Zone** : trace au doigt la zone de passage (ligne d'arrivée = pointillés jaunes).
-5. Pour chaque voiture, **🎯 Couleur** puis touche la voiture sur l'image (**❄ Figer** aide).
-6. Le premier passage lance le chrono, chaque passage suivant compte un tour.
-
-Réglages ⚙ : choix de l'objectif, lampe, blocage exposition / balance des blancs,
-temps de tour minimum, sensibilité, affichage du masque de détection.
+2. Ouvre la page dans Chrome et appuie sur **Démarrer la caméra** (piste vide le temps d'apprendre le fond).
+3. Onglet **🎥 Caméra** : choisis la couleur de chaque voiture (🎯 puis touche la voiture, ❄ Figer aide),
+   et si besoin la **Zone** analysée et la **Ligne** d'arrivée (tracée au doigt).
+4. Onglet **🏁 Course** :
+   - **Libre** : chaque passage compte un tour, sans départ.
+   - **Course** : choisis le nombre de tours, **▶ Départ** → 5 feux rouges puis extinction (attente aléatoire).
+     Une voiture qui bouge pendant les feux = **faux départ** (course arrêtée, à relancer).
+     La première voiture à faire tous ses tours gagne ; classement et écarts à la fin.
+5. **🗂 Historique** : chaque passage est enregistré en 3 images (avant / passage / après) sur le téléphone.
+   Glisser = passage suivant, toucher = image suivante.
 
 ## Fonctionnement
 
