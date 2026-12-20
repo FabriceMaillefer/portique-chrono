@@ -197,18 +197,19 @@ function onFrame(now, meta) {
     updateStatus();
     if ($('dlgSettings').open) updateLiveStats();
   }
-  drawOverlay(sw, sh);
+  drawOverlay();
 }
 
+// Sens de passage : imposé dans les réglages, sinon celui détecté au dernier passage
+// (par défaut gauche↔droite, ligne verticale).
 function isVertical() {
   if (S.axis === 'h') return false;
   if (S.axis === 'v') return true;
-  const vw = video.videoWidth || 16, vh = video.videoHeight || 9;
-  return S.zone.w * vw > S.zone.h * vh; // bande large → les voitures la traversent de haut en bas
+  return det?.last_axis() === 2;
 }
 
 function applyParams() {
-  det.set_params(S.diff, S.minPx, S.hue, S.sat, 0.15, S.minLap * 1000, isVertical());
+  det.set_params(S.diff, S.minPx, S.hue, S.sat, 0.15, S.minLap * 1000, { auto: 0, h: 1, v: 2 }[S.axis] ?? 0);
 }
 
 function updateStatus() {
@@ -515,4 +516,3 @@ async function requestWakeLock() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !$('app').hidden) requestWakeLock();
 });
-window.addEventListener('resize', () => applyParams && det && applyParams());

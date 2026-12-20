@@ -30,7 +30,10 @@ struct CarRef {
 struct Track {
     present: bool,
     absent_frames: u32,
-    prev_c: f32,
+    prev_cx: f32,
+    prev_cy: f32,
+    first_cx: f32,
+    first_cy: f32,
     prev_t: f64,
     prev_valid: bool,
     first_seen_t: f64,
@@ -46,7 +49,10 @@ impl Default for Track {
         Track {
             present: false,
             absent_frames: 0,
-            prev_c: 0.0,
+            prev_cx: 0.0,
+            prev_cy: 0.0,
+            first_cx: 0.0,
+            first_cy: 0.0,
             prev_t: 0.0,
             prev_valid: false,
             first_seen_t: 0.0,
@@ -75,7 +81,9 @@ pub struct Detector {
     sat_min: f32,
     val_min: f32,
     min_lap_ms: f64,
-    vertical: bool,
+    /// 0 = automatique (selon le mouvement), 1 = gauche↔droite, 2 = haut↔bas
+    axis: u8,
+    last_axis: u8,
 }
 
 impl Default for Detector {
@@ -102,7 +110,8 @@ impl Detector {
             sat_min: 0.30,
             val_min: 0.15,
             min_lap_ms: 1000.0,
-            vertical: false,
+            axis: 0,
+            last_axis: 0,
         }
     }
 
@@ -111,7 +120,7 @@ impl Detector {
     /// hue_tol  : tolérance de teinte en degrés
     /// sat_min / val_min : saturation / luminosité minimales (0‥1)
     /// min_lap_ms : temps minimal entre deux passages d'une même voiture
-    /// vertical : vrai si les voitures traversent la zone de haut en bas
+    /// axis : 0 = automatique (direction du mouvement), 1 = gauche↔droite, 2 = haut↔bas
     #[allow(clippy::too_many_arguments)]
     pub fn set_params(
         &mut self,
@@ -121,7 +130,7 @@ impl Detector {
         sat_min: f32,
         val_min: f32,
         min_lap_ms: f64,
-        vertical: bool,
+        axis: u8,
     ) {
         self.diff_thr = diff_thr;
         self.min_px = min_px.max(1);
@@ -129,8 +138,8 @@ impl Detector {
         self.sat_min = sat_min;
         self.val_min = val_min;
         self.min_lap_ms = min_lap_ms;
-        if vertical != self.vertical {
-            self.vertical = vertical;
+        if axis != self.axis {
+            self.axis = axis.min(2);
             self.reset_tracks();
         }
     }
@@ -159,6 +168,11 @@ impl Detector {
     /// Oublie l'état de passage (à appeler quand la course est remise à zéro).
     pub fn reset_tracks(&mut self) {
         self.tracks = [Track::default(); MAX_CARS];
+    }
+
+    /// Sens de passage utilisé lors du dernier passage : 0 = aucun, 1 = gauche↔droite, 2 = haut↔bas.
+    pub fn last_axis(&self) -> u8 {
+        self.last_axis
     }
 
     pub fn is_learning(&self) -> bool {
@@ -258,16 +272,28 @@ impl Detector {
             let present = count[i] >= self.min_px;
             let mut fire_at: Option<f64> = None;
             if present {
-                let c = if self.vertical { tr.cy } else { tr.cx } - 0.5;
                 if !tr.present {
                     tr.present = true;
                     tr.first_seen_t = t_ms;
                     tr.fired = false;
                     tr.prev_valid = false;
+                    tr.first_cx = tr.cx;
+                    tr.first_cy = tr.cy;
                 }
                 tr.absent_frames = 0;
-                if !tr.fired && tr.prev_valid && ((tr.prev_c < 0.0) != (c < 0.0)) {
-                    let a = tr.prev_c.abs() as f64;
+                // Axe de passage : imposé, ou celui où la voiture s'est le plus déplacée.
+                let horizontal = match self.axis {
+                    1 => true,
+                    2 => false,
+                    _ => (tr.cx - tr.first_cx).abs() >= (tr.cy - tr.first_cy).abs(),
+                };
+                let (pc, c) = if horizontal {
+                    (tr.prev_cx - 0.5, tr.cx - 0.5)
+                } else {
+                    (tr.prev_cy - 0.5, tr.cy - 0.5)
+                };
+                if !tr.fired && tr.prev_valid && ((pc < 0.0) != (c < 0.0)) {
+                    let a = pc.abs() as f64;
                     let b = c.abs() as f64;
                     let te = if a + b > 0.0 {
                         tr.prev_t + (t_ms - tr.prev_t) * a / (a + b)
@@ -275,8 +301,10 @@ impl Detector {
                         t_ms
                     };
                     fire_at = Some(te);
+                    self.last_axis = if horizontal { 1 } else { 2 };
                 }
-                tr.prev_c = c;
+                tr.prev_cx = tr.cx;
+                tr.prev_cy = tr.cy;
                 tr.prev_t = t_ms;
                 tr.prev_valid = true;
             } else if tr.present {
@@ -437,7 +465,7 @@ mod tests {
 
     fn setup() -> Detector {
         let mut d = Detector::new();
-        d.set_params(60.0, 25, 22.0, 0.3, 0.15, 1000.0, false);
+        d.set_params(60.0, 25, 22.0, 0.3, 0.15, 1000.0, 0);
         let (h, s, v) = rgb_to_hsv(RED[0] as f32, RED[1] as f32, RED[2] as f32);
         d.set_car(0, h, s, v);
         let (h, s, v) = rgb_to_hsv(BLUE[0] as f32, BLUE[1] as f32, BLUE[2] as f32);
@@ -517,6 +545,23 @@ mod tests {
         // repasse 0,5 s plus tard (< 1 s) → ignorée
         ev.extend(drive(&mut d, 500.0, 16.7, 8.0, RED));
         assert_eq!(ev.len(), 2, "{ev:?}");
+    }
+
+    #[test]
+    fn vertical_motion_detected_automatically() {
+        let mut d = setup();
+        let mut ev = Vec::new();
+        let (mut y, mut t, mut k) = (-10.0f32, 0.0f64, 500u32);
+        while y < H as f32 + 20.0 {
+            ev.extend(d.process(&frame(&[(80.0, y, BLUE)], k), W, H, t));
+            y += 5.0;
+            t += 20.0;
+            k += 1;
+        }
+        assert_eq!(ev.len(), 2, "{ev:?}");
+        assert_eq!(d.last_axis(), 2);
+        // centre (y = 45) atteint après 11 images = 220 ms
+        assert!((ev[1] - 220.0).abs() < 25.0, "t = {}", ev[1]);
     }
 
     #[test]
