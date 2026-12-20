@@ -2,6 +2,7 @@ import init, { Detector, sample_hsv } from './pkg/portique_chrono.js';
 
 const PROC_MAX = 200;          // côté le plus long de l'image analysée (px)
 const STORE_KEY = 'portique-chrono-v1';
+const RACE_KEY = 'portique-chrono-course';
 const BEEP_FREQ = [880, 660, 1046, 523];
 
 const $ = (id) => document.getElementById(id);
@@ -43,11 +44,28 @@ let lastStats = new Float32Array(12);
 let lastMask = null, lastPW = 0, lastPH = 0;
 let wakeLock = null, audio = null, camLocked = false;
 
+const newRace = () => Array.from({ length: 4 }, () => ({ laps: 0, lastT: null, last: null, best: null, hist: [] }));
+
 function resetRace() {
-  race = Array.from({ length: 4 }, () => ({ laps: 0, lastT: null, last: null, best: null, hist: [] }));
+  race = newRace();
   det?.reset_tracks();
+  saveRace();
   renderBoard();
 }
+
+// La course est gardée en local : après un rechargement on retrouve tours et temps.
+// Le chrono du tour en cours est perdu ; le passage suivant le relance.
+function saveRace() {
+  try { localStorage.setItem(RACE_KEY, JSON.stringify(race.map((r) => ({ ...r, lastT: null })))); } catch { /* ignore */ }
+}
+function loadRace() {
+  try {
+    const r = JSON.parse(localStorage.getItem(RACE_KEY));
+    if (Array.isArray(r) && r.length === 4) return r;
+  } catch { /* ignore */ }
+  return newRace();
+}
+const raceStarted = () => race.some((r) => r.laps > 0 || r.lastT !== null);
 
 // ---------- Démarrage ----------
 $('btnStart').onclick = async () => {
@@ -59,8 +77,9 @@ $('btnStart').onclick = async () => {
     await openCamera(S.deviceId);
     $('start').hidden = true;
     $('app').hidden = false;
+    race = loadRace();
     buildBoard();
-    resetRace();
+    if (race.some((r) => r.laps > 0)) showHint('Course précédente restaurée · le prochain passage relance le chrono', 3500);
     applyParams();
     requestWakeLock();
     video.requestVideoFrameCallback(onFrame);
@@ -244,6 +263,7 @@ function onCrossing(i, t) {
   beep(i, isBest && r.laps > 1);
   flash(i, isBest && r.laps > 1);
   renderCar(i);
+  saveRace();
 }
 
 const fmt = (s) => (s == null ? '–' : s < 60 ? `${s.toFixed(3)} s` : `${Math.floor(s / 60)}:${(s % 60).toFixed(3).padStart(6, '0')}`);
@@ -369,7 +389,11 @@ $('btnFreeze').onclick = () => {
 };
 
 $('btnBg').onclick = () => { det.reset_background(); showHint('Apprentissage du fond : laisse la piste vide', 1500); };
-$('btnReset').onclick = () => { resetRace(); showHint('Course remise à zéro', 1200); };
+$('btnReset').onclick = () => {
+  if (raceStarted() && !confirm('Remettre la course à zéro ?')) return;
+  resetRace();
+  showHint('Course remise à zéro', 1200);
+};
 
 function videoRect() {
   const cw = stage.clientWidth, ch = stage.clientHeight;
@@ -508,6 +532,11 @@ function updateLiveStats() {
   lines.push(`Images analysées : ${fps.toFixed(0)} par seconde`);
   $('liveStats').textContent = lines.join('\n');
 }
+
+// Demande confirmation avant de quitter / recharger pendant une course
+window.addEventListener('beforeunload', (e) => {
+  if (!$('app').hidden && raceStarted()) { e.preventDefault(); e.returnValue = ''; }
+});
 
 // ---------- Écran toujours allumé ----------
 async function requestWakeLock() {
