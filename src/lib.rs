@@ -84,6 +84,8 @@ pub struct Detector {
     /// 0 = automatique (selon le mouvement), 1 = gauche↔droite, 2 = haut↔bas
     axis: u8,
     last_axis: u8,
+    /// Ligne d'arrivée tracée (ax, ay, bx, by) en coordonnées de zone 0‥1.
+    line: Option<[f32; 4]>,
 }
 
 impl Default for Detector {
@@ -112,6 +114,7 @@ impl Detector {
             min_lap_ms: 1000.0,
             axis: 0,
             last_axis: 0,
+            line: None,
         }
     }
 
@@ -168,6 +171,21 @@ impl Detector {
     /// Oublie l'état de passage (à appeler quand la course est remise à zéro).
     pub fn reset_tracks(&mut self) {
         self.tracks = [Track::default(); MAX_CARS];
+    }
+
+    /// Ligne d'arrivée quelconque, de (ax, ay) à (bx, by), en coordonnées de zone (0‥1).
+    /// Remplace l'axe : un passage = le centre de la voiture change de côté de la ligne.
+    pub fn set_line(&mut self, ax: f32, ay: f32, bx: f32, by: f32) {
+        if (bx - ax).abs() + (by - ay).abs() > 1e-4 {
+            self.line = Some([ax, ay, bx, by]);
+            self.reset_tracks();
+        }
+    }
+
+    /// Revient à la ligne médiane automatique.
+    pub fn clear_line(&mut self) {
+        self.line = None;
+        self.reset_tracks();
     }
 
     /// Sens de passage utilisé lors du dernier passage : 0 = aucun, 1 = gauche↔droite, 2 = haut↔bas.
@@ -287,7 +305,10 @@ impl Detector {
                     2 => false,
                     _ => (tr.cx - tr.first_cx).abs() >= (tr.cy - tr.first_cy).abs(),
                 };
-                let (pc, c) = if horizontal {
+                let side = |l: &[f32; 4], x: f32, y: f32| (l[2] - l[0]) * (y - l[1]) - (l[3] - l[1]) * (x - l[0]);
+                let (pc, c) = if let Some(l) = &self.line {
+                    (side(l, tr.prev_cx, tr.prev_cy), side(l, tr.cx, tr.cy))
+                } else if horizontal {
                     (tr.prev_cx - 0.5, tr.cx - 0.5)
                 } else {
                     (tr.prev_cy - 0.5, tr.cy - 0.5)
@@ -301,7 +322,9 @@ impl Detector {
                         t_ms
                     };
                     fire_at = Some(te);
-                    self.last_axis = if horizontal { 1 } else { 2 };
+                    if self.line.is_none() {
+                        self.last_axis = if horizontal { 1 } else { 2 };
+                    }
                 }
                 tr.prev_cx = tr.cx;
                 tr.prev_cy = tr.cy;
@@ -562,6 +585,31 @@ mod tests {
         assert_eq!(d.last_axis(), 2);
         // centre (y = 45) atteint après 11 images = 220 ms
         assert!((ev[1] - 220.0).abs() < 25.0, "t = {}", ev[1]);
+    }
+
+    #[test]
+    fn diagonal_line() {
+        let mut d = setup();
+        // ligne diagonale de (0,1) à (1,0) : x + y = 1 en coordonnées de zone
+        d.set_line(0.0, 1.0, 1.0, 0.0);
+        let mut ev = Vec::new();
+        let (mut x, mut t, mut k) = (-20.0f32, 0.0f64, 700u32);
+        while x < W as f32 + 20.0 {
+            // voiture à y = 45 px (0,5) : franchit la ligne en x = 0,5 → 80 px
+            ev.extend(d.process(&frame(&[(x, 45.0, RED)], k), W, H, t));
+            x += 10.0;
+            t += 33.0;
+            k += 1;
+        }
+        assert_eq!(ev.len(), 2, "{ev:?}");
+        assert!((ev[1] - 330.0).abs() < 40.0, "t = {}", ev[1]);
+
+        // ligne horizontale (y = 0,5) : une voiture qui roule de gauche à droite ne la franchit pas,
+        // un seul événement « sortie sans franchissement » au maximum
+        let mut d = setup();
+        d.set_line(0.0, 0.3, 1.0, 0.3);
+        let ev = drive(&mut d, 0.0, 16.7, 8.0, RED);
+        assert!(ev.len() <= 2);
     }
 
     #[test]

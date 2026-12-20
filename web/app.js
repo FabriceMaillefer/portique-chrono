@@ -16,6 +16,7 @@ const mctx = maskCanvas.getContext('2d');
 // ---------- Réglages persistants ----------
 const DEFAULTS = {
   zone: { x: 0, y: 0, w: 1, h: 1 },
+  line: null,                  // ligne d'arrivée tracée {x0,y0,x1,y1} (coordonnées image 0‥1) ou null = auto
   axis: 'auto', nCars: 2, minLap: 1.0, beep: true,
   diff: 60, minPx: 25, hue: 22, sat: 0.30, showMask: false, deviceId: null,
   cars: [1, 2, 3, 4].map((n) => ({ name: `Voiture ${n}`, ref: null })),
@@ -37,6 +38,7 @@ let det, stream, track;
 let mode = null;               // null | 'zone' | 'pick-<i>'
 let frozen = false;
 let zoneDraft = null;
+let lineDraft = null;
 let race = [];
 let fpsCount = 0, fpsT = performance.now(), fps = 0;
 let timeField = null;
@@ -229,6 +231,14 @@ function isVertical() {
 
 function applyParams() {
   det.set_params(S.diff, S.minPx, S.hue, S.sat, 0.15, S.minLap * 1000, { auto: 0, h: 1, v: 2 }[S.axis] ?? 0);
+  applyLine();
+}
+
+// La ligne est enregistrée en coordonnées image ; le détecteur la veut en coordonnées de zone.
+function applyLine() {
+  const l = S.line, z = S.zone;
+  if (!l) { det.clear_line(); return; }
+  det.set_line((l.x0 - z.x) / z.w, (l.y0 - z.y) / z.h, (l.x1 - z.x) / z.w, (l.y1 - z.y) / z.h);
 }
 
 function updateStatus() {
@@ -355,8 +365,10 @@ function pickColor(i, p) {
 function setMode(m) {
   mode = m;
   $('btnZone').classList.toggle('active', m === 'zone');
+  $('btnLine').classList.toggle('active', m === 'line');
   document.querySelectorAll('.car .pick').forEach((b, i) => b.classList.toggle('active', m === `pick-${i}`));
   if (m === 'zone') showHint('Trace la zone au doigt · re-appuie sur Zone = image entière');
+  else if (m === 'line') showHint('Trace la ligne d\'arrivée au doigt · re-appuie = ligne auto');
   else if (m?.startsWith('pick-')) {
     const i = Number(m.slice(5));
     showHint(`Touche ${S.cars[i].name} sur l'image (❄ Figer aide)`);
@@ -376,6 +388,14 @@ $('btnZone').onclick = () => {
     S.zone = { x: 0, y: 0, w: 1, h: 1 };
     save(); det.reset_background(); applyParams(); setMode(null);
   } else setMode('zone');
+};
+
+$('btnLine').onclick = () => {
+  if (mode === 'line') {
+    S.line = null;
+    save(); applyLine(); setMode(null);
+    showHint('Ligne automatique (milieu de la zone)', 1500);
+  } else setMode('line');
 };
 
 $('btnFreeze').onclick = () => {
@@ -413,16 +433,30 @@ overlay.addEventListener('pointerdown', (e) => {
     overlay.setPointerCapture(e.pointerId);
     const p = toNorm(e);
     zoneDraft = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  } else if (mode === 'line') {
+    overlay.setPointerCapture(e.pointerId);
+    const p = toNorm(e);
+    lineDraft = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   } else if (mode?.startsWith('pick-')) {
     pickColor(Number(mode.slice(5)), toNorm(e));
   }
 });
 overlay.addEventListener('pointermove', (e) => {
-  if (!zoneDraft) return;
+  const d = zoneDraft || lineDraft;
+  if (!d) return;
   const p = toNorm(e);
-  zoneDraft.x1 = p.x; zoneDraft.y1 = p.y;
+  d.x1 = p.x; d.y1 = p.y;
 });
 overlay.addEventListener('pointerup', () => {
+  if (lineDraft) {
+    const l = lineDraft;
+    lineDraft = null;
+    if (Math.hypot(l.x1 - l.x0, l.y1 - l.y0) < 0.05) return;
+    S.line = l;
+    save(); applyLine(); setMode(null);
+    showHint('Ligne d\'arrivée enregistrée', 1500);
+    return;
+  }
   if (!zoneDraft) return;
   const d = zoneDraft;
   zoneDraft = null;
@@ -477,13 +511,25 @@ function drawOverlay() {
 
   // ligne d'arrivée
   if (!zoneDraft) {
+    const l = lineDraft || S.line;
     octx.setLineDash([8, 6]);
+    octx.lineWidth = 3;
     octx.strokeStyle = '#ffcc33';
     octx.beginPath();
-    if (isVertical()) { octx.moveTo(zx, zy + zh / 2); octx.lineTo(zx + zw, zy + zh / 2); }
-    else { octx.moveTo(zx + zw / 2, zy); octx.lineTo(zx + zw / 2, zy + zh); }
-    octx.stroke();
+    if (l) {
+      const ax = r.ox + l.x0 * r.dw, ay = r.oy + l.y0 * r.dh, bx = r.ox + l.x1 * r.dw, by = r.oy + l.y1 * r.dh;
+      octx.moveTo(ax, ay); octx.lineTo(bx, by);
+      octx.stroke();
+      octx.setLineDash([]);
+      octx.fillStyle = '#ffcc33';
+      for (const [x, y] of [[ax, ay], [bx, by]]) { octx.beginPath(); octx.arc(x, y, 5, 0, Math.PI * 2); octx.fill(); }
+    } else {
+      if (isVertical()) { octx.moveTo(zx, zy + zh / 2); octx.lineTo(zx + zw, zy + zh / 2); }
+      else { octx.moveTo(zx + zw / 2, zy); octx.lineTo(zx + zw / 2, zy + zh); }
+      octx.stroke();
+    }
     octx.setLineDash([]);
+    octx.lineWidth = 2;
 
     // centre des voitures détectées
     for (let i = 0; i < S.nCars; i++) {

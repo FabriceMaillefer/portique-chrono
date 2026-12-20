@@ -32,6 +32,7 @@
 
     <nav id="tools">
       <button id="btnZone">▭ Zone</button>
+      <button id="btnLine">╱ Ligne</button>
       <button id="btnFreeze">❄ Figer</button>
       <button id="btnBg">⟳ Fond</button>
       <button id="btnReset">⏹ Remise à 0</button>
@@ -77,7 +78,7 @@
           <select id="selCars"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
         <label><span>Tour minimum <output id="outMinLap"></output> s</span>
           <input type="range" id="rngMinLap" min="0.3" max="10" step="0.1"></label>
-        <label>Sens de passage
+        <label>Sens de passage (si aucune ligne n'est tracée)
           <select id="selAxis">
             <option value="auto">Automatique (selon le mouvement)</option>
             <option value="h">Gauche ↔ droite</option>
