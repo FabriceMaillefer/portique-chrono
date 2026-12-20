@@ -219,7 +219,7 @@ function onFrame(now, meta) {
     fpsCount = 0; fpsT = now;
     $('fps').textContent = `${fps.toFixed(0)} i/s`;
     updateStatus();
-    if ($('dlgSettings').open) updateLiveStats();
+    if (document.body.dataset.tab === 'settings') updateLiveStats();
   }
   drawOverlay();
 }
@@ -722,18 +722,17 @@ let urls = [];
 const freeUrls = () => { urls.forEach(URL.revokeObjectURL); urls = []; };
 const blobUrl = (b) => { const u = URL.createObjectURL(b); urls.push(u); return u; };
 
-$('btnHistory').onclick = () => openHistory(null);
-$('histBack').onclick = () => (histView ? openHistory(null) : $('dlgHistory').close());
-$('dlgHistory').addEventListener('close', freeUrls);
+$('histBack').onclick = () => openHistory(null);
 
 async function openHistory(id) {
-  if (!$('dlgHistory').open) $('dlgHistory').showModal();
+  if (document.body.dataset.tab !== 'history') switchTab('history', false);
+  $('viewer').hidden = true;
   freeUrls();
   histView = id;
   const body = $('histBody');
   if (!id) {
     $('histTitle').textContent = 'Historique';
-    $('histBack').textContent = '‹ Fermer';
+    $('histBack').style.visibility = 'hidden';
     const races = await db.listRaces().catch(() => []);
     const est = await db.usage();
     body.innerHTML = races.length ? '' : '<p class="empty">Aucune course enregistrée pour l\'instant.</p>';
@@ -762,7 +761,7 @@ async function openHistory(id) {
   const r = await db.getRace(id);
   if (!r) return openHistory(null);
   $('histTitle').textContent = `${fmtDate(r.date)} · ${r.status}`;
-  $('histBack').textContent = '‹ Retour';
+  $('histBack').style.visibility = 'visible';
   body.innerHTML = '';
   if (r.results?.length) {
     const res = document.createElement('div');
@@ -802,7 +801,7 @@ let vw = { shots: [], k: 0, f: 1, url: null };
 function openViewer(shots, k) {
   vw = { shots, k, f: shots[k].hit ?? 1, url: null };
   showViewer();
-  $('dlgViewer').showModal();
+  $('viewer').hidden = false;
 }
 function showViewer() {
   const s = vw.shots[vw.k];
@@ -832,13 +831,18 @@ $('vwNext').onclick = () => { if (vw.k < vw.shots.length - 1) { vw.k++; vw.f = 1
 }
 
 // ================= Onglets & dialogues =================
-function switchTab(t) {
+function switchTab(t, load = true) {
+  const prev = document.body.dataset.tab;
   document.body.dataset.tab = t;
   document.querySelectorAll('#tabs button[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   if (t !== 'camera') setTool(null);
+  if (prev === 'history' && t !== 'history') { $('viewer').hidden = true; freeUrls(); }
+  if (t === 'history' && load) openHistory(null);
+  if (t === 'settings') openSettings();
 }
 document.querySelectorAll('#tabs button[data-tab]').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
 document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+$('vwClose').onclick = () => { $('viewer').hidden = true; };
 
 let toastTimer;
 function toast(text, ms = 2600) {
@@ -1104,14 +1108,25 @@ bindCheck('chkRandom', 'randomHold');
 bindCheck('chkShots', 'saveShots');
 $('selAxis').value = S.axis;
 $('selAxis').onchange = (e) => { S.axis = e.target.value; save(); applyParams(); };
-$('btnSettings').onclick = async () => {
+async function openSettings() {
   setupCameraControls(); updateLiveStats();
-  $('dlgSettings').showModal();
   const est = await db.usage();
   $('storageInfo').textContent = est?.usage != null
     ? `Utilisé : ${(est.usage / 1e6).toFixed(1)} Mo sur ${(est.quota / 1e9).toFixed(1)} Go disponibles` : '';
 };
-$('btnFull').onclick = () => document.documentElement.requestFullscreen?.().catch(() => {});
+// Plein écran (accueil et barre du haut)
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => toast('Plein écran refusé par le navigateur'));
+}
+$('btnFs').onclick = toggleFullscreen;
+$('btnStartFs').onclick = toggleFullscreen;
+const fsIcon = () => {
+  const on = !!document.fullscreenElement;
+  $('btnFs').textContent = on ? '🗗' : '⛶';
+  $('btnStartFs').textContent = on ? '🗗 Quitter le plein écran' : '⛶ Plein écran';
+};
+document.addEventListener('fullscreenchange', fsIcon);
 
 function updateLiveStats() {
   const lines = [];

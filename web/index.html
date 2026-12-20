@@ -19,6 +19,7 @@
       <li>Piste vide au démarrage, le temps d'apprendre le fond.</li>
     </ol>
     <button id="btnStart" class="btn primary xl">▶ Démarrer la caméra</button>
+    <button id="btnStartFs" class="btn ghost">⛶ Plein écran</button>
     <p id="startErr" class="err"></p>
   </section>
 
@@ -31,6 +32,7 @@
       </div>
       <div id="clock" class="chip">–</div>
       <div id="fps" class="fps">– i/s</div>
+      <button id="btnFs" class="iconbtn" aria-label="Plein écran">⛶</button>
     </header>
 
     <div id="stage">
@@ -56,6 +58,7 @@
         <button class="tile" id="btnBg"><span>⟳</span>Fond</button>
         <button class="tile" id="btnMask"><span>◐</span>Détection</button>
       </div>
+      <div class="scroll">
       <h3 class="sub">Voitures
         <span class="stepper small">
           <button id="carsMinus" aria-label="Moins">−</button><b id="carsN">2</b><button id="carsPlus" aria-label="Plus">+</button>
@@ -64,13 +67,88 @@
       <div id="carSetup"></div>
       <p class="tip">Touche 🎯 puis la voiture sur l'image. ❄ Figer arrête l'image pour viser.
         Zone : partie de l'image analysée. Ligne : ligne d'arrivée tracée au doigt (re-appuyer = automatique).</p>
+      </div>
+    </main>
+
+    <!-- Onglet Historique -->
+    <main id="tabHistory" class="tab">
+      <header class="dhead">
+        <button class="btn ghost" id="histBack">‹ Retour</button>
+        <h2 id="histTitle">Historique</h2>
+        <span></span>
+      </header>
+      <div id="histBody"></div>
+      <section id="viewer" class="viewer" hidden>
+        <header class="dhead">
+          <button class="btn ghost" id="vwPrev">‹</button>
+          <h2 id="vwTitle"></h2>
+          <button class="btn ghost" id="vwNext">›</button>
+          <button class="btn ghost" id="vwClose">✕</button>
+        </header>
+        <div class="vwImg"><img id="vwImg" alt=""></div>
+        <div class="seg" id="vwFrames"></div>
+      </section>
+    </main>
+
+    <!-- Onglet Réglages -->
+    <main id="tabSettings" class="tab">
+      <form class="settings" onsubmit="return false">
+        <fieldset>
+          <legend>Course</legend>
+          <label class="sw"><span>Le 1er passage après le départ compte comme un tour<small>Sinon il lance seulement le chrono de la voiture (grille avant la ligne)</small></span><input type="checkbox" id="chkFirstLap"></label>
+          <label class="sw"><span>Détecter les faux départs</span><input type="checkbox" id="chkFalseStart"></label>
+          <label><span>Sensibilité faux départ <output id="outFs"></output></span>
+            <input type="range" id="rngFs" min="0.01" max="0.15" step="0.005"></label>
+          <label class="sw"><span>Attente aléatoire avant l'extinction des feux</span><input type="checkbox" id="chkRandom"></label>
+          <label><span>Tour minimum <output id="outMinLap"></output> s</span>
+            <input type="range" id="rngMinLap" min="0.3" max="10" step="0.1"></label>
+          <label class="sw"><span>Sons</span><input type="checkbox" id="chkBeep"></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Images clés</legend>
+          <label class="sw"><span>Enregistrer 3 images à chaque passage<small>Gardées sur le téléphone, visibles dans l'historique</small></span><input type="checkbox" id="chkShots"></label>
+          <p class="note" id="storageInfo"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Détection</legend>
+          <label class="sw"><span>Compter quand l'avant touche la ligne<small>Sinon : quand le centre de la voiture la franchit</small></span><input type="checkbox" id="chkFront"></label>
+          <label><span>Sens de passage (sans ligne tracée)</span>
+            <select id="selAxis">
+              <option value="auto">Automatique (selon le mouvement)</option>
+              <option value="h">Gauche ↔ droite</option>
+              <option value="v">Haut ↔ bas</option>
+            </select></label>
+          <label><span>Sensibilité au mouvement <output id="outDiff"></output></span>
+            <input type="range" id="rngDiff" min="15" max="200" step="1"></label>
+          <label><span>Taille minimale <output id="outMinPx"></output> px</span>
+            <input type="range" id="rngMinPx" min="3" max="400" step="1"></label>
+          <label><span>Tolérance de teinte <output id="outHue"></output>°</span>
+            <input type="range" id="rngHue" min="5" max="60" step="1"></label>
+          <label><span>Saturation minimale <output id="outSat"></output></span>
+            <input type="range" id="rngSat" min="0.05" max="0.9" step="0.01"></label>
+          <p class="note" id="liveStats"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Caméra</legend>
+          <label><span>Objectif</span><select id="selCamera"></select></label>
+          <label class="sw"><span>Lampe (flash)</span><input type="checkbox" id="chkTorch"></label>
+          <button type="button" class="btn" id="btnLock">🔒 Bloquer exposition / couleurs / mise au point</button>
+          <label><span>Temps d'exposition <output id="outExpo">auto</output></span>
+            <input type="range" id="rngExpo" disabled></label>
+          <p class="note" id="camInfo"></p>
+        </fieldset>
+
+      </form>
     </main>
 
     <nav id="tabs">
       <button data-tab="race" class="on"><span>🏁</span>Course</button>
       <button data-tab="camera"><span>🎥</span>Caméra</button>
-      <button id="btnHistory"><span>🗂</span>Historique</button>
-      <button id="btnSettings"><span>⚙</span>Réglages</button>
+      <button data-tab="history"><span>🗂</span>Historique</button>
+      <button data-tab="settings"><span>⚙</span>Réglages</button>
     </nav>
   </div>
 
@@ -129,85 +207,6 @@
       <button id="btnResNew" class="btn primary">↺ Nouvelle course</button>
     </div>
     <button class="btn ghost close" data-close>Fermer</button>
-  </dialog>
-
-  <!-- ============ Historique ============ -->
-  <dialog id="dlgHistory" class="full">
-    <header class="dhead">
-      <button class="btn ghost" id="histBack">‹ Retour</button>
-      <h2 id="histTitle">Historique</h2>
-      <button class="btn ghost" data-close>✕</button>
-    </header>
-    <div id="histBody"></div>
-  </dialog>
-
-  <dialog id="dlgViewer" class="full viewer">
-    <header class="dhead">
-      <button class="btn ghost" id="vwPrev">‹</button>
-      <h2 id="vwTitle"></h2>
-      <button class="btn ghost" id="vwNext">›</button>
-      <button class="btn ghost" data-close>✕</button>
-    </header>
-    <div class="vwImg"><img id="vwImg" alt=""></div>
-    <div class="seg" id="vwFrames"></div>
-  </dialog>
-
-  <!-- ============ Réglages ============ -->
-  <dialog id="dlgSettings" class="full">
-    <header class="dhead">
-      <span></span><h2>Réglages</h2><button class="btn ghost" data-close>✕</button>
-    </header>
-    <form method="dialog" class="settings">
-      <fieldset>
-        <legend>Course</legend>
-        <label class="sw"><span>Le 1er passage après le départ compte comme un tour<small>Sinon il lance seulement le chrono de la voiture (grille avant la ligne)</small></span><input type="checkbox" id="chkFirstLap"></label>
-        <label class="sw"><span>Détecter les faux départs</span><input type="checkbox" id="chkFalseStart"></label>
-        <label><span>Sensibilité faux départ <output id="outFs"></output></span>
-          <input type="range" id="rngFs" min="0.01" max="0.15" step="0.005"></label>
-        <label class="sw"><span>Attente aléatoire avant l'extinction des feux</span><input type="checkbox" id="chkRandom"></label>
-        <label><span>Tour minimum <output id="outMinLap"></output> s</span>
-          <input type="range" id="rngMinLap" min="0.3" max="10" step="0.1"></label>
-        <label class="sw"><span>Sons</span><input type="checkbox" id="chkBeep"></label>
-      </fieldset>
-
-      <fieldset>
-        <legend>Images clés</legend>
-        <label class="sw"><span>Enregistrer 3 images à chaque passage<small>Gardées sur le téléphone, visibles dans l'historique</small></span><input type="checkbox" id="chkShots"></label>
-        <p class="note" id="storageInfo"></p>
-      </fieldset>
-
-      <fieldset>
-        <legend>Détection</legend>
-        <label class="sw"><span>Compter quand l'avant touche la ligne<small>Sinon : quand le centre de la voiture la franchit</small></span><input type="checkbox" id="chkFront"></label>
-        <label><span>Sens de passage (sans ligne tracée)</span>
-          <select id="selAxis">
-            <option value="auto">Automatique (selon le mouvement)</option>
-            <option value="h">Gauche ↔ droite</option>
-            <option value="v">Haut ↔ bas</option>
-          </select></label>
-        <label><span>Sensibilité au mouvement <output id="outDiff"></output></span>
-          <input type="range" id="rngDiff" min="15" max="200" step="1"></label>
-        <label><span>Taille minimale <output id="outMinPx"></output> px</span>
-          <input type="range" id="rngMinPx" min="3" max="400" step="1"></label>
-        <label><span>Tolérance de teinte <output id="outHue"></output>°</span>
-          <input type="range" id="rngHue" min="5" max="60" step="1"></label>
-        <label><span>Saturation minimale <output id="outSat"></output></span>
-          <input type="range" id="rngSat" min="0.05" max="0.9" step="0.01"></label>
-        <p class="note" id="liveStats"></p>
-      </fieldset>
-
-      <fieldset>
-        <legend>Caméra</legend>
-        <label><span>Objectif</span><select id="selCamera"></select></label>
-        <label class="sw"><span>Lampe (flash)</span><input type="checkbox" id="chkTorch"></label>
-        <button type="button" class="btn" id="btnLock">🔒 Bloquer exposition / couleurs / mise au point</button>
-        <label><span>Temps d'exposition <output id="outExpo">auto</output></span>
-          <input type="range" id="rngExpo" disabled></label>
-        <p class="note" id="camInfo"></p>
-      </fieldset>
-
-      <button type="button" class="btn" id="btnFull">⛶ Plein écran</button>
-    </form>
   </dialog>
 
   <script type="module" src="app.js"></script>
