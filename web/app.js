@@ -85,7 +85,15 @@ $('btnStart').onclick = async () => {
 
 // ================= Caméra =================
 async function openCamera(deviceId) {
-  stream?.getTracks().forEach((t) => t.stop());
+  if (stream) {
+    // iPhone (WebKit) : il faut libérer complètement l'ancienne caméra et attendre
+    // un instant avant d'en redemander une, sinon la nouvelle reste noire.
+    stream.getTracks().forEach((t) => t.stop());
+    video.pause();
+    video.srcObject = null;
+    stream = null;
+    await new Promise((r) => setTimeout(r, 300));
+  }
   const v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } };
   if (deviceId) v.deviceId = { exact: deviceId }; else v.facingMode = { ideal: 'environment' };
   try {
@@ -1207,17 +1215,37 @@ $('btnResetSettings').onclick = async () => {
   if (raceBusy()) { toast('Impossible pendant une course'); return; }
   if (!confirm('Remettre tous les réglages par défaut ? (les voitures sont conservées)')) return;
   const keep = { cars: S.cars, nCars: S.nCars, mode: S.mode };
+  const hadDevice = S.deviceId;
   S = { ...structuredClone(DEFAULTS), ...keep };
   save();
   syncSettingsUI();
   frozen = false; snap.hidden = true; $('btnFreeze').classList.remove('on');
   $('btnMask').classList.toggle('on', S.showMask);
   applyParams();
-  await openCamera(null);
+  det.reset_background();
+  if (hadDevice) {
+    // un objectif avait été choisi : on revient à la caméra arrière par défaut
+    await openCamera(null);
+  } else {
+    // même caméra : on la débloque sans la rouvrir (plus fiable, surtout sur iPhone)
+    await unlockCamera();
+  }
   openSettings();
   renderBoard(); renderBar();
   toast('Réglages réinitialisés');
 };
+
+async function unlockCamera() {
+  if (!track) return;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  const c = {};
+  for (const k of ['exposureMode', 'whiteBalanceMode', 'focusMode'])
+    if (caps[k]?.includes('continuous')) c[k] = 'continuous';
+  if (caps.torch) c.torch = false;
+  if (Object.keys(c).length) { try { await track.applyConstraints({ advanced: [c] }); } catch { /* ignore */ } }
+  camLocked = false;
+  $('btnLock').textContent = '🔒 Bloquer exposition / couleurs / mise au point';
+}
 
 // Plein écran (accueil et barre du haut)
 function toggleFullscreen() {
