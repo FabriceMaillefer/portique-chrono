@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1014">
+  <title>Portique Chrono</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-tab="race">
+
+  <!-- ============ Accueil ============ -->
+  <section id="start">
+    <div class="logo"><span class="flag"></span><h1>Portique<br><em>Chrono</em></h1></div>
+    <ol class="steps">
+      <li>Pose le téléphone sur le portique, caméra arrière vers la piste.</li>
+      <li>Branche-le : la caméra consomme beaucoup.</li>
+      <li>Piste vide au démarrage, le temps d'apprendre le fond.</li>
+    </ol>
+    <button id="btnStart" class="btn primary xl">▶ Démarrer la caméra</button>
+    <button id="btnStartFs" class="btn ghost">⛶ Plein écran</button>
+    <p id="startErr" class="err"></p>
+  </section>
+
+  <!-- ============ Application ============ -->
+  <div id="app" hidden>
+    <header id="topbar">
+      <div class="seg" id="modeSeg" role="tablist">
+        <button data-mode="libre">Libre</button>
+        <button data-mode="course">Course</button>
+      </div>
+      <div id="clock" class="chip">–</div>
+      <div id="fps" class="fps">– i/s</div>
+      <button id="btnFs" class="iconbtn" aria-label="Plein écran">⛶</button>
+    </header>
+
+    <div id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="snap" hidden></canvas>
+      <canvas id="overlay"></canvas>
+      <div id="hint" hidden></div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <!-- Onglet Course -->
+    <main id="tabRace" class="tab">
+      <section id="board"></section>
+      <footer id="raceBar"></footer>
+    </main>
+
+    <!-- Onglet Caméra -->
+    <main id="tabCamera" class="tab">
+      <div class="tiles">
+        <button class="tile" id="btnZone"><span>▭</span>Zone</button>
+        <button class="tile" id="btnLine"><span>╱</span>Ligne</button>
+        <button class="tile" id="btnFreeze"><span>❄</span>Figer</button>
+        <button class="tile" id="btnBg"><span>⟳</span>Fond</button>
+        <button class="tile" id="btnMask"><span>◐</span>Détection</button>
+      </div>
+      <div class="scroll">
+      <h3 class="sub">Voitures
+        <span class="stepper small">
+          <button id="carsMinus" aria-label="Moins">−</button><b id="carsN">2</b><button id="carsPlus" aria-label="Plus">+</button>
+        </span>
+      </h3>
+      <div id="carSetup"></div>
+      <p class="tip">Touche 🎯 puis la voiture sur l'image. ❄ Figer arrête l'image pour viser.
+        Zone : partie de l'image analysée. Ligne : ligne d'arrivée tracée au doigt (re-appuyer = automatique).</p>
+      </div>
+    </main>
+
+    <!-- Onglet Historique -->
+    <main id="tabHistory" class="tab">
+      <header class="dhead">
+        <button class="btn ghost" id="histBack">‹ Retour</button>
+        <h2 id="histTitle">Historique</h2>
+        <span></span>
+      </header>
+      <div id="histBody"></div>
+      <section id="viewer" class="viewer" hidden>
+        <header class="dhead">
+          <button class="btn ghost" id="vwPrev">‹</button>
+          <h2 id="vwTitle"></h2>
+          <button class="btn ghost" id="vwNext">›</button>
+          <button class="btn ghost" id="vwClose">✕</button>
+        </header>
+        <div class="vwImg"><img id="vwImg" alt=""></div>
+        <div class="seg" id="vwFrames"></div>
+      </section>
+    </main>
+
+    <!-- Onglet Réglages -->
+    <main id="tabSettings" class="tab">
+      <form class="settings" onsubmit="return false">
+        <fieldset>
+          <legend>Course</legend>
+          <label class="sw"><span>Le 1er passage après le départ compte comme un tour<small>Sinon il lance seulement le chrono de la voiture (grille avant la ligne)</small></span><input type="checkbox" id="chkFirstLap"></label>
+          <label class="sw"><span>Détecter les faux départs</span><input type="checkbox" id="chkFalseStart"></label>
+          <label><span>Sensibilité faux départ <output id="outFs"></output></span>
+            <input type="range" id="rngFs" min="0.01" max="0.15" step="0.005"></label>
+          <label class="sw"><span>Attente aléatoire avant l'extinction des feux</span><input type="checkbox" id="chkRandom"></label>
+          <label><span>Tour minimum <output id="outMinLap"></output> s</span>
+            <input type="range" id="rngMinLap" min="0.3" max="10" step="0.1"></label>
+          <label class="sw"><span>Sons</span><input type="checkbox" id="chkBeep"></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Images clés</legend>
+          <label class="sw"><span>Enregistrer 3 images à chaque passage<small>Gardées sur le téléphone, visibles dans l'historique</small></span><input type="checkbox" id="chkShots"></label>
+          <p class="note" id="storageInfo"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Détection</legend>
+          <label class="sw"><span>Compter quand l'avant touche la ligne<small>Sinon : quand le centre de la voiture la franchit</small></span><input type="checkbox" id="chkFront"></label>
+          <label><span>Sens de passage (sans ligne tracée)</span>
+            <select id="selAxis">
+              <option value="auto">Automatique (selon le mouvement)</option>
+              <option value="h">Gauche ↔ droite</option>
+              <option value="v">Haut ↔ bas</option>
+            </select></label>
+          <label><span>Sensibilité au mouvement <output id="outDiff"></output></span>
+            <input type="range" id="rngDiff" min="15" max="200" step="1"></label>
+          <label><span>Taille minimale <output id="outMinPx"></output> px</span>
+            <input type="range" id="rngMinPx" min="3" max="400" step="1"></label>
+          <label><span>Tolérance de teinte <output id="outHue"></output>°</span>
+            <input type="range" id="rngHue" min="5" max="60" step="1"></label>
+          <label><span>Saturation minimale <output id="outSat"></output></span>
+            <input type="range" id="rngSat" min="0.05" max="0.9" step="0.01"></label>
+          <p class="note" id="liveStats"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Caméra</legend>
+          <label><span>Objectif</span><select id="selCamera"></select></label>
+          <label class="sw"><span>Lampe (flash)</span><input type="checkbox" id="chkTorch"></label>
+          <button type="button" class="btn" id="btnCamRestart">🔄 Relancer la caméra</button>
+          <button type="button" class="btn" id="btnLock">🔒 Bloquer exposition / couleurs / mise au point</button>
+          <label><span>Temps d'exposition <output id="outExpo">auto</output></span>
+            <input type="range" id="rngExpo" disabled></label>
+          <p class="note" id="camInfo"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Réinitialiser</legend>
+          <p class="note">Remet tous les réglages par défaut : zone, ligne, détection, course, caméra.
+            Les noms et couleurs des voitures sont conservés. L'historique n'est pas touché.</p>
+          <button type="button" class="btn danger" id="btnResetSettings">↺ Réinitialiser les réglages</button>
+        </fieldset>
+
+      </form>
+    </main>
+
+    <nav id="tabs">
+      <button data-tab="race" class="on"><span>🏁</span>Course</button>
+      <button data-tab="camera"><span>🎥</span>Caméra</button>
+      <button data-tab="history"><span>🗂</span>Historique</button>
+      <button data-tab="settings"><span>⚙</span>Réglages</button>
+    </nav>
+  </div>
+
+  <div id="toast" hidden></div>
+  <div id="camAlert" hidden><span id="camAlertText"></span><button id="btnCamRetry" class="btn primary" hidden>🔄 Relancer</button></div>
+
+  <!-- ============ Feux de départ ============ -->
+  <section id="countdown" hidden>
+    <div class="lights">
+      <i></i><i></i><i></i><i></i><i></i>
+    </div>
+    <div id="cdText">Prêts…</div>
+    <div id="cdSub">Ne bougez pas avant l'extinction des feux</div>
+    <button id="btnCdCancel" class="btn ghost">Annuler</button>
+  </section>
+
+  <section id="falseStart" hidden>
+    <div class="fsIcon">⚠</div>
+    <h2>Faux départ</h2>
+    <p id="fsWho"></p>
+    <img id="fsImg" alt="">
+    <div class="row">
+      <button id="btnFsRestart" class="btn primary xl">↺ Relancer le départ</button>
+      <button id="btnFsClose" class="btn ghost">Fermer</button>
+    </div>
+  </section>
+
+  <!-- ============ Modèles ============ -->
+  <template id="tplCar">
+    <article class="car">
+      <div class="pos"></div>
+      <div class="ident"><span class="swatch"></span><span class="name"></span><span class="tag"></span></div>
+      <div class="laps"><b class="n">0</b><span class="of"></span></div>
+      <div class="bar"><i></i></div>
+      <dl class="times">
+        <div><dt>Dernier</dt><dd class="last">–</dd></div>
+        <div><dt>Meilleur</dt><dd class="best">–</dd></div>
+        <div class="tot"><dt>Total</dt><dd class="total">–</dd></div>
+      </dl>
+    </article>
+  </template>
+
+  <template id="tplSetup">
+    <div class="setup">
+      <span class="swatch"></span>
+      <input class="name" maxlength="16" aria-label="Nom de la voiture">
+      <button class="btn pick">🎯 Couleur</button>
+    </div>
+  </template>
+
+  <!-- ============ Résultats ============ -->
+  <dialog id="dlgResults" class="sheet">
+    <h2>🏆 Résultats</h2>
+    <ol id="podium"></ol>
+    <div class="row">
+      <button id="btnResImages" class="btn">🖼 Revoir les images</button>
+      <button id="btnResNew" class="btn primary">↺ Nouvelle course</button>
+    </div>
+    <button class="btn ghost close" data-close>Fermer</button>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
